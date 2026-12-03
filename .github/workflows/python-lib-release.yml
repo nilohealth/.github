@@ -54,11 +54,6 @@ jobs:
           echo "main_branch_release=$main_branch_release"
           echo "alternative_branch_release=$alternative_branch_release"
           echo "should_release=$should_release"
-      - name: Create Release
-        if: ${{ steps.versioning.outputs.should_release == 'true' }}
-        run: gh release create ${{ steps.versioning.outputs.package_version }} --generate-notes
-        env:
-          GITHUB_TOKEN: ${{ secrets.gh_token }}
       # With use_wif, a 1h token (Workload Identity, no secret): python-publisher for releases from main, to nilo-prd;
       # python-prerelease for pre-releases from other branches, to nilo-devops. The caller job needs
       # `permissions: id-token: write`.
@@ -71,6 +66,11 @@ jobs:
           service_account: ${{ steps.versioning.outputs.pre_release == 'true' && 'python-prerelease' || 'python-publisher' }}@nilo-devops.iam.gserviceaccount.com
           token_format: access_token
           create_credentials_file: false
+      - name: Create Release
+        if: ${{ steps.versioning.outputs.should_release == 'true' }}
+        run: gh release create ${{ steps.versioning.outputs.package_version }} --generate-notes
+        env:
+          GITHUB_TOKEN: ${{ secrets.gh_token }}
       - name: Build & Publish package
         if: ${{ steps.versioning.outputs.should_release == 'true' }}
         run: |
