@@ -60,28 +60,34 @@ jobs:
       - name: Authenticate to python-libs
         id: auth
         if: ${{ inputs.use_wif && steps.versioning.outputs.should_release == 'true' }}
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: projects/1075477717603/locations/global/workloadIdentityPools/github/providers/github-actions
           service_account: ${{ steps.versioning.outputs.pre_release == 'true' && 'python-prerelease' || 'python-publisher' }}@nilo-devops.iam.gserviceaccount.com
           token_format: access_token
           create_credentials_file: false
-      - name: Create Release
-        if: ${{ steps.versioning.outputs.should_release == 'true' }}
-        run: gh release create ${{ steps.versioning.outputs.package_version }} --generate-notes
-        env:
-          GITHUB_TOKEN: ${{ secrets.gh_token }}
+      # Publish first: if it fails, no tag or release is left behind without a package.
       - name: Build & Publish package
         if: ${{ steps.versioning.outputs.should_release == 'true' }}
         run: |
-          poetry config repositories.nilo https://us-east1-python.pkg.dev/nilo-${{ steps.versioning.outputs.pypi_env }}/python-libs
-          if [ -n "$AR_TOKEN" ]; then
+          poetry config repositories.nilo "https://us-east1-python.pkg.dev/nilo-${PYPI_ENV}/python-libs"
+          if [ "$USE_WIF" = "true" ]; then
+            [ -n "$AR_TOKEN" ] || { echo "::error::use_wif is on but the keyless login returned no token"; exit 1; }
             poetry config http-basic.nilo oauth2accesstoken "$AR_TOKEN"
           else
+            [ -n "$AR_KEY" ] || { echo "::error::use_wif is off and the gcp_artifact_password secret is empty"; exit 1; }
             poetry config http-basic.nilo _json_key_base64 "$AR_KEY"
           fi
           poetry publish --build -r nilo
         env:
+          PYPI_ENV: ${{ steps.versioning.outputs.pypi_env }}
           PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
+          USE_WIF: ${{ inputs.use_wif }}
           AR_TOKEN: ${{ steps.auth.outputs.access_token }}
-          AR_KEY: ${{ secrets.gcp_artifact_password }}
+          AR_KEY: ${{ !inputs.use_wif && secrets.gcp_artifact_password || '' }}
+      - name: Create Release
+        if: ${{ steps.versioning.outputs.should_release == 'true' }}
+        run: gh release create "$PACKAGE_VERSION" --generate-notes
+        env:
+          PACKAGE_VERSION: ${{ steps.versioning.outputs.package_version }}
+          GITHUB_TOKEN: ${{ secrets.gh_token }}
