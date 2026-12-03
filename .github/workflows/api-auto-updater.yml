@@ -7,9 +7,14 @@ on:
         required: false
         type: string
         default: '3.11.x'
+      use_wif:
+        description: Authenticate to Artifact Registry through Workload Identity Federation instead of the key
+        required: false
+        type: boolean
+        default: false
     secrets:
       GCP_ARTIFACT_PASSWORD:
-        required: true
+        required: false
       NILO_BOT_APP_ID:
         required: true
       NILO_BOT_PRIVATE_KEY:
@@ -30,11 +35,31 @@ jobs:
         with:
           python-version: ${{inputs.python_version}}
           cache: poetry
+      # With use_wif, a 1h token of python-reader (Workload Identity, no secret). The caller job needs
+      # `permissions: id-token: write`.
+      - name: Authenticate to python-nilo
+        id: auth
+        if: inputs.use_wif
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/1075477717603/locations/global/workloadIdentityPools/github/providers/github-actions
+          service_account: python-reader@nilo-devops.iam.gserviceaccount.com
+          token_format: access_token
+          create_credentials_file: false
+
       - name: Install dependencies
+        env:
+          AR_TOKEN: ${{ steps.auth.outputs.access_token }}
+          AR_KEY: ${{ secrets.GCP_ARTIFACT_PASSWORD }}
         run: |
           poetry config repositories.nilo-pypi https://us-east1-python.pkg.dev/nilo-devops/python-nilo
-          poetry config http-basic.nilo-pypi _json_key_base64 ${{ secrets.GCP_ARTIFACT_PASSWORD }}
-          poetry config http-basic.nilo-pypi-dev _json_key_base64 ${{ secrets.GCP_ARTIFACT_PASSWORD }}
+          if [ -n "$AR_TOKEN" ]; then
+            poetry config http-basic.nilo-pypi oauth2accesstoken "$AR_TOKEN"
+            poetry config http-basic.nilo-pypi-dev oauth2accesstoken "$AR_TOKEN"
+          else
+            poetry config http-basic.nilo-pypi _json_key_base64 "$AR_KEY"
+            poetry config http-basic.nilo-pypi-dev _json_key_base64 "$AR_KEY"
+          fi
       - name: Update dependencies
         run: make update
       - name: Remove database admin from Makefile
