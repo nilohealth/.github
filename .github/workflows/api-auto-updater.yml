@@ -36,7 +36,7 @@ jobs:
           python-version: ${{inputs.python_version}}
           cache: poetry
       # With use_wif, a 1h token of python-reader (Workload Identity, no secret). The caller job needs
-      # `permissions: id-token: write`.
+      # `permissions` with both `contents: read` and `id-token: write` (declaring only id-token drops contents).
       - name: Authenticate to python-nilo
         id: auth
         if: inputs.use_wif
@@ -59,7 +59,7 @@ jobs:
             poetry config http-basic.nilo-pypi oauth2accesstoken "$AR_TOKEN"
             poetry config http-basic.nilo-pypi-dev oauth2accesstoken "$AR_TOKEN"
           else
-            [ -n "$AR_KEY" ] || { echo "::error::use_wif is off and the gcp_artifact_password secret is empty"; exit 1; }
+            [ -n "$AR_KEY" ] || { echo "::error::use_wif is off and the GCP_ARTIFACT_PASSWORD secret is empty"; exit 1; }
             poetry config http-basic.nilo-pypi _json_key_base64 "$AR_KEY"
             poetry config http-basic.nilo-pypi-dev _json_key_base64 "$AR_KEY"
           fi

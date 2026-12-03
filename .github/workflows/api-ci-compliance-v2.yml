@@ -40,7 +40,7 @@ jobs:
         cache: poetry
 
     # With use_wif, a 1h token of python-reader (Workload Identity, no secret). The caller job needs
-    # `permissions: id-token: write`.
+    # `permissions` with both `contents: read` and `id-token: write` (declaring only id-token drops contents).
     - name: Authenticate to python-nilo
       id: auth
       if: inputs.use_wif
@@ -88,7 +88,7 @@ jobs:
           cache: poetry
 
       # With use_wif, a 1h token of python-reader (Workload Identity, no secret). The caller job needs
-      # `permissions: id-token: write`.
+      # `permissions` with both `contents: read` and `id-token: write` (declaring only id-token drops contents).
       - name: Authenticate to python-nilo
         id: auth
         if: inputs.use_wif
@@ -155,7 +155,7 @@ jobs:
           sudo apt-get install -y gettext
 
       # With use_wif, a 1h token of python-reader (Workload Identity, no secret). The caller job needs
-      # `permissions: id-token: write`.
+      # `permissions` with both `contents: read` and `id-token: write` (declaring only id-token drops contents).
       - name: Authenticate to python-nilo
         id: auth
         if: inputs.use_wif
