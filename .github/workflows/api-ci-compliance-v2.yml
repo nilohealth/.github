@@ -86,19 +86,34 @@ jobs:
   security:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
       # dependency_review: the PR is judged by what it changes, not by the vulnerabilities already
       # on main (those are Dependabot alerts, and Dependabot opens the fixes). Development-only
       # packages are left out (fail-on-scopes: runtime). On a push there is nothing to compare,
-      # so the job ends here.
+      # so the job ends after submitting the snapshot.
       #
       # GitHub does not read poetry.lock by itself on a pull request (the Python graph comes from
-      # Dependabot, on the default branch only), so the lock is submitted here first, for the
-      # PR head and for every push. Needs `contents: write` in the caller job's permissions.
-      # The base commit gets its snapshot after that (its checkout must not be in the head's scan):
-      # dependency review compares snapshots from the same detector, and a base without one makes
-      # every package look added.
+      # Dependabot, on the default branch only), so the lock is submitted here, for the base commit
+      # and the PR head, from the same path: dependency review pairs snapshots by detector and
+      # manifest path, and a base without one makes every package look added.
+      # Needs `contents: write` in the caller job's permissions.
+      - name: Check out the base commit
+        if: inputs.dependency_review && github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+
+      - name: Submit the base commit's poetry.lock snapshot
+        if: inputs.dependency_review && github.event_name == 'pull_request'
+        uses: advanced-security/component-detection-dependency-submission-action@9887d3a4295305f4e7b03a1cfdb2099d44cadf52 # v0.2.1
+        with:
+          detectorsFilter: Poetry
+          detectorArgs: Poetry=EnableIfDefaultOff
+          correlator: poetry-lock
+          snapshot-sha: ${{ github.event.pull_request.base.sha }}
+          snapshot-ref: refs/heads/${{ github.base_ref }}
+
+      - uses: actions/checkout@v4
+
       - name: Submit the poetry.lock dependency snapshot
         if: inputs.dependency_review
         uses: advanced-security/component-detection-dependency-submission-action@9887d3a4295305f4e7b03a1cfdb2099d44cadf52 # v0.2.1
@@ -108,24 +123,6 @@ jobs:
           correlator: poetry-lock
           snapshot-sha: ${{ github.event.pull_request.head.sha || github.sha }}
           snapshot-ref: ${{ github.event_name == 'pull_request' && format('refs/heads/{0}', github.head_ref) || github.ref }}
-
-      - name: Check out the base commit
-        if: inputs.dependency_review && github.event_name == 'pull_request'
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          path: .base-snapshot
-
-      - name: Submit the base commit's poetry.lock snapshot
-        if: inputs.dependency_review && github.event_name == 'pull_request'
-        uses: advanced-security/component-detection-dependency-submission-action@9887d3a4295305f4e7b03a1cfdb2099d44cadf52 # v0.2.1
-        with:
-          filePath: .base-snapshot
-          detectorsFilter: Poetry
-          detectorArgs: Poetry=EnableIfDefaultOff
-          correlator: poetry-lock
-          snapshot-sha: ${{ github.event.pull_request.base.sha }}
-          snapshot-ref: refs/heads/${{ github.base_ref }}
 
       - name: Review dependency changes
         if: inputs.dependency_review && github.event_name == 'pull_request'
