@@ -24,7 +24,7 @@ on:
           On pull requests, fail only on a high or critical vulnerability the PR adds to runtime
           dependencies (GitHub dependency review), and comment the summary on the PR, instead of
           pip-audit over every installed package. Needs GitHub Code Security on the repository and
-          `pull-requests: write` in the caller job's permissions.
+          `pull-requests: write` and `contents: write` in the caller job's permissions.
         required: false
         type: boolean
         default: false
@@ -92,6 +92,20 @@ jobs:
       # on main (those are Dependabot alerts, and Dependabot opens the fixes). Development-only
       # packages are left out (fail-on-scopes: runtime). On a push there is nothing to compare,
       # so the job ends here.
+      #
+      # GitHub does not read poetry.lock by itself on a pull request (the Python graph comes from
+      # Dependabot, on the default branch only), so the lock is submitted here first, for the
+      # PR head and for every push. Needs `contents: write` in the caller job's permissions.
+      - name: Submit the poetry.lock dependency snapshot
+        if: inputs.dependency_review
+        uses: advanced-security/component-detection-dependency-submission-action@9887d3a4295305f4e7b03a1cfdb2099d44cadf52 # v0.2.1
+        with:
+          detectorsFilter: Poetry
+          detectorArgs: Poetry=EnableIfDefaultOff
+          correlator: poetry-lock
+          snapshot-sha: ${{ github.event.pull_request.head.sha || github.sha }}
+          snapshot-ref: ${{ github.event_name == 'pull_request' && format('refs/heads/{0}', github.head_ref) || github.ref }}
+
       - name: Review dependency changes
         if: inputs.dependency_review && github.event_name == 'pull_request'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
