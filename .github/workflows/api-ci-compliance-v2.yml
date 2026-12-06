@@ -19,6 +19,15 @@ on:
         required: false
         type: boolean
         default: false
+      dependency_review:
+        description: >-
+          On pull requests, fail only on a high or critical vulnerability the PR adds to runtime
+          dependencies (GitHub dependency review), and comment the summary on the PR, instead of
+          pip-audit over every installed package. Needs GitHub Code Security on the repository and
+          `pull-requests: write` in the caller job's permissions.
+        required: false
+        type: boolean
+        default: false
     secrets:
       gcp_artifact_password:
         required: false
@@ -79,10 +88,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # dependency_review: the PR is judged by what it changes, not by the vulnerabilities already
+      # on main (those are Dependabot alerts, and Dependabot opens the fixes). Development-only
+      # packages are left out (fail-on-scopes: runtime). On a push there is nothing to compare,
+      # so the job ends here.
+      - name: Review dependency changes
+        if: inputs.dependency_review && github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          fail-on-scopes: runtime
+          comment-summary-in-pr: always
+
       - name: Install poetry
+        if: ${{ !inputs.dependency_review }}
         run: pipx install "poetry==1.8.5"
 
       - name: Set up Python
+        if: ${{ !inputs.dependency_review }}
         uses: actions/setup-python@v5
         with:
           python-version: ${{inputs.python_version}}
@@ -92,7 +115,7 @@ jobs:
       # `permissions` with both `contents: read` and `id-token: write` (declaring only id-token drops contents).
       - name: Authenticate to python-nilo
         id: auth
-        if: inputs.use_wif
+        if: inputs.use_wif && !inputs.dependency_review
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: projects/1075477717603/locations/global/workloadIdentityPools/github/providers/github-actions
@@ -102,6 +125,7 @@ jobs:
           export_environment_variables: false
 
       - name: Install dependencies
+        if: ${{ !inputs.dependency_review }}
         env:
           USE_WIF: ${{ inputs.use_wif }}
           AR_TOKEN: ${{ steps.auth.outputs.access_token }}
@@ -120,6 +144,7 @@ jobs:
           make dependencies
 
       - name: Check vulnerabilities
+        if: ${{ !inputs.dependency_review }}
         run: |
           make check
 
