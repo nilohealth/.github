@@ -175,10 +175,34 @@ jobs:
           fi
           make dependencies
 
+      # ACCEPTED_VULNS: vulnerabilities with no fixed version that no API reaches, accepted here for every
+      # repository, each with its reason and when it leaves. One of a single repository stays in its Makefile.
+      # - GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940, moderate, pillow up to 13.0.0): an ImageMath integer divide or
+      #   modulo over a crafted image crashes the process. Neither our code nor pdf2image, the only other
+      #   package that brings pillow in, uses ImageMath (2026-12-21). Leaves when pillow releases the fix (SBASE-5084).
+      #
+      # pip-audit takes exceptions only as arguments, and each Makefile calls it on its own, so a `poetry` ahead
+      # in the PATH adds them to `poetry run pip-audit`, in this step only. It is not written in the virtualenv
+      # because setup-python caches it, and the exception would outlive its removal from here.
       - name: Check vulnerabilities
         if: ${{ !inputs.dependency_review }}
+        env:
+          ACCEPTED_VULNS: GHSA-rr9w-vmjp-9cg9
         run: |
-          make check
+          ACCEPTED_VULNS_POETRY="$(command -v poetry)"
+          export ACCEPTED_VULNS_POETRY
+          mkdir -p "$RUNNER_TEMP/accepted-vulns"
+          cat > "$RUNNER_TEMP/accepted-vulns/poetry" <<'EOF'
+          #!/usr/bin/env bash
+          accepted=()
+          if [ "$1 $2" = "run pip-audit" ]; then
+            for id in $ACCEPTED_VULNS; do accepted+=(--ignore-vuln "$id"); done
+            echo "Accepted for every repository in api-ci-compliance-v2: $ACCEPTED_VULNS" >&2
+          fi
+          exec "$ACCEPTED_VULNS_POETRY" "$@" "${accepted[@]}"
+          EOF
+          chmod +x "$RUNNER_TEMP/accepted-vulns/poetry"
+          PATH="$RUNNER_TEMP/accepted-vulns:$PATH" make check
 
   unit:
     runs-on: ubuntu-latest
